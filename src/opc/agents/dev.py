@@ -1,7 +1,17 @@
 """Dev Agent - 开发者：代码生成、架构设计、测试"""
 
-from claude_agent_sdk import query, ClaudeAgentOptions, AgentDefinition, ResultMessage
+import logging
 
+from claude_agent_sdk import (
+    AssistantMessage,
+    ResultMessage,
+    TextBlock,
+    query,
+    ClaudeAgentOptions,
+    AgentDefinition,
+)
+
+logger = logging.getLogger(__name__)
 
 AGENT_DEF = AgentDefinition(
     description="开发者 Agent，负责代码编写、架构设计、单元测试、代码审查",
@@ -23,7 +33,7 @@ AGENT_DEF = AgentDefinition(
         "1. 先输出技术方案概要（架构、目录结构、技术选型）\n"
         "2. 然后创建代码文件\n"
         "3. 最后编写基础测试\n"
-        "4. 给出运行和测试说明"
+        "4. 完成后必须输出总结，说明创建了哪些文件、如何运行"
     ),
     tools=["Read", "Write", "Edit", "Bash", "Glob", "Grep"],
 )
@@ -31,7 +41,7 @@ AGENT_DEF = AgentDefinition(
 
 async def run_agent(prompt: str, cwd: str) -> tuple[str, float]:
     """运行 Dev Agent"""
-    result = ""
+    collected_texts: list[str] = []
     total_cost = 0.0
     async for message in query(
         prompt=prompt,
@@ -40,10 +50,18 @@ async def run_agent(prompt: str, cwd: str) -> tuple[str, float]:
             allowed_tools=AGENT_DEF.tools or [],
             cwd=cwd,
             permission_mode="bypassPermissions",
-            max_turns=20,
+            max_turns=30,
         ),
     ):
-        if isinstance(message, ResultMessage):
-            result = message.result or ""
+        if isinstance(message, AssistantMessage):
+            for block in message.content:
+                if isinstance(block, TextBlock) and block.text.strip():
+                    collected_texts.append(block.text)
+        elif isinstance(message, ResultMessage):
             total_cost += getattr(message, "total_cost_usd", 0.0) or 0.0
+            if message.result:
+                collected_texts.append(message.result)
+            logger.debug(f"Dev Agent stop_reason={message.stop_reason}")
+
+    result = collected_texts[-1] if collected_texts else ""
     return result, total_cost

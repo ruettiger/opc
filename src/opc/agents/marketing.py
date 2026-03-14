@@ -1,7 +1,17 @@
 """Marketing Agent - 运营：内容创作、SEO、数据分析"""
 
-from claude_agent_sdk import query, ClaudeAgentOptions, AgentDefinition, ResultMessage
+import logging
 
+from claude_agent_sdk import (
+    AssistantMessage,
+    ResultMessage,
+    TextBlock,
+    query,
+    ClaudeAgentOptions,
+    AgentDefinition,
+)
+
+logger = logging.getLogger(__name__)
 
 AGENT_DEF = AgentDefinition(
     description="运营 Agent，负责内容创作、SEO 优化、社交媒体运营、数据分析",
@@ -20,7 +30,7 @@ AGENT_DEF = AgentDefinition(
 
 async def run_agent(prompt: str, cwd: str) -> tuple[str, float]:
     """运行 Marketing Agent"""
-    result = ""
+    collected_texts: list[str] = []
     total_cost = 0.0
     async for message in query(
         prompt=prompt,
@@ -29,10 +39,18 @@ async def run_agent(prompt: str, cwd: str) -> tuple[str, float]:
             allowed_tools=AGENT_DEF.tools or [],
             cwd=cwd,
             permission_mode="bypassPermissions",
-            max_turns=10,
+            max_turns=15,
         ),
     ):
-        if isinstance(message, ResultMessage):
-            result = message.result or ""
+        if isinstance(message, AssistantMessage):
+            for block in message.content:
+                if isinstance(block, TextBlock) and block.text.strip():
+                    collected_texts.append(block.text)
+        elif isinstance(message, ResultMessage):
             total_cost += getattr(message, "total_cost_usd", 0.0) or 0.0
+            if message.result:
+                collected_texts.append(message.result)
+            logger.debug(f"Marketing Agent stop_reason={message.stop_reason}")
+
+    result = collected_texts[-1] if collected_texts else ""
     return result, total_cost
